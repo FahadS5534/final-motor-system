@@ -1,0 +1,210 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { AlertTriangle, BrainCircuit, Radio } from 'lucide-react';
+import TopBar from '../components/layout/TopBar';
+import Layer2HistoryChart from '../components/Layer2HistoryChart';
+import { useSampleData } from '../context/SampleDataContext';
+import { api } from '../services/api';
+
+export default function AIAnomalyDetection({ onMenuClick }) {
+  const { assets, selectedAsset, selectedAssetId, setSelectedAssetId, sampleMode } = useSampleData();
+  const [model, setModel] = useState(null);
+  const [events, setEvents] = useState([]);
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    if (sampleMode || selectedAsset.type !== 'Transformer') {
+      setLoading(false);
+      setModel(null);
+      setEvents([]);
+      setError('');
+      return undefined;
+    }
+
+    let active = true;
+    const load = async () => {
+      try {
+        const [modelStatus, history] = await Promise.all([
+          api.getTransformerModelStatus(),
+          api.getTransformerLayer2History(selectedAssetId, 96),
+        ]);
+        if (!active) return;
+        setModel(modelStatus);
+        setEvents(history.events || []);
+        setError('');
+      } catch (err) {
+        if (active) setError(err.message || 'Layer 2 data is unavailable from the backend.');
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+
+    setLoading(true);
+    load();
+    const timer = window.setInterval(load, 5000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [sampleMode, selectedAsset.type, selectedAssetId]);
+
+  const latest = events.length ? events[events.length - 1] : null;
+  const latestPayload = latest?.payload || {};
+  const threshold = latestPayload.threshold ?? model?.threshold;
+  const score = latestPayload.overall_score;
+  const scoreNumber = score == null ? null : Number(score);
+  const eventState = latestPayload.detail?.event_state || latest?.source_status || 'NO_DATA';
+  const eventTone = ['ACTIVE', 'RECOVERING', 'CONFIRMED'].includes(latest?.source_status)
+    ? 'text-red-300'
+    : latest?.source_status === 'NORMAL'
+      ? 'text-emerald-300'
+      : 'text-amber-300';
+  const featureOrder = useMemo(() => model?.features || [], [model?.features]);
+
+  return (
+    <div className="space-y-5">
+      <TopBar
+        titleWhite="AI Anomaly"
+        titleAccent="Detection"
+        subtitle={`Frozen Layer 2 model status and persisted inference history · ${selectedAssetId}`}
+        onMenuClick={onMenuClick}
+        rightContent={
+          <div className="flex items-center gap-2">
+            {assets.slice(0, 3).map((asset) => (
+              <button
+                key={asset.id}
+                onClick={() => setSelectedAssetId(asset.id)}
+                className={`px-4 py-1.5 rounded-full text-[12px] font-medium transition-all cursor-pointer ${
+                  selectedAssetId === asset.id ? 'gg-pill-active-soft text-white' : 'gg-pill-outline text-[#A6A0B2]'
+                }`}
+              >
+                {asset.id}
+              </button>
+            ))}
+          </div>
+        }
+      />
+
+      {error && (
+        <div role="alert" className="gg-card border-l-4 border-red-500 p-4 text-sm text-red-200">
+          Layer 2 backend data unavailable: {error}
+        </div>
+      )}
+
+      {(sampleMode || selectedAsset.type !== 'Transformer') ? (
+        <section className="gg-card border-l-4 border-amber-400 p-5">
+          <div className="flex items-start gap-3">
+            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-300" />
+            <div>
+              <h2 className="font-semibold text-white">
+                {sampleMode ? 'Sample mode is active' : 'Layer 2 is not configured for this asset type'}
+              </h2>
+              <p className="mt-1 text-sm text-slate-400">
+                {sampleMode
+                  ? 'Sample values are not shown as model inference. Switch to backend mode to see persisted Transformer Layer 2 results.'
+                  : 'The configured frozen Layer 2 pipeline evaluates Transformer telemetry. No Motor anomaly result is available from this API.'}
+              </p>
+            </div>
+          </div>
+        </section>
+      ) : (
+        <>
+          <section className="grid gap-4 lg:grid-cols-3">
+            <article className="gg-card p-5 lg:col-span-2">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <BrainCircuit className="h-5 w-5 text-violet-300" />
+                    <h2 className="font-semibold text-white">Frozen Layer 2 runtime</h2>
+                  </div>
+                  <p className="mt-1 text-xs text-slate-500">Values below come from the backend model contract and persisted source events.</p>
+                </div>
+                <span className="rounded-full border border-violet-400/30 px-3 py-1 text-xs text-violet-200">
+                  {model?.runtime_status || (loading ? 'CHECKING' : 'UNAVAILABLE')}
+                </span>
+              </div>
+              <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
+                {[
+                  ['Latest reconstruction score', scoreNumber == null || !Number.isFinite(scoreNumber) ? 'No inference' : scoreNumber.toFixed(6)],
+                  ['Entry threshold', threshold ?? 'Unavailable'],
+                  ['Latest event state', eventState],
+                  ['Window', model?.window ? `${model.window} readings` : 'Unavailable'],
+                  ['Threshold version', model?.threshold_version || 'Unavailable'],
+                  ['Event policy', model ? `${model.n_enter} enter · ${model.exit_ratio} exit ratio · ${model.n_exit} exit` : 'Unavailable'],
+                  ['Artifact integrity', model ? (model.hashes_match ? 'VERIFIED' : 'MISMATCH') : 'Unavailable'],
+                  ['Configuration', model ? (model.configuration_matches ? 'VERIFIED' : 'MISMATCH') : 'Unavailable'],
+                  ['Persisted snapshots', events.length],
+                ].map(([label, value]) => (
+                  <div key={label} className="rounded-xl border border-white/10 bg-black/20 p-3">
+                    <p className="text-[11px] text-slate-500">{label}</p>
+                    <p className="mt-1 break-all text-sm font-semibold text-slate-200">{value}</p>
+                  </div>
+                ))}
+              </div>
+              {featureOrder.length > 0 && (
+                <div className="mt-4">
+                  <p className="text-[11px] text-slate-500">Configured feature order</p>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    {featureOrder.map((feature, index) => (
+                      <span key={feature} className="rounded-lg border border-violet-400/20 bg-violet-500/5 px-3 py-1.5 text-xs text-violet-100">
+                        {index + 1}. {feature}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </article>
+
+            <article className="gg-card p-5">
+              <div className="flex items-center gap-2">
+                <Radio className="h-5 w-5 text-violet-300" />
+                <h2 className="font-semibold text-white">Latest persisted event</h2>
+              </div>
+              {latest ? (
+                <div className="mt-4 space-y-3 text-sm">
+                  <p className={`font-semibold ${eventTone}`}>{latest.source_status} · {eventState}</p>
+                  <p className="break-all text-xs text-slate-400">{latest.source_event_id || 'No confirmed event identity'}</p>
+                  <p className="text-xs text-slate-500">{latest.timestamp || 'Timestamp unavailable'}</p>
+                  <p className="text-xs text-slate-400">{latest.device_id}</p>
+                </div>
+              ) : (
+                <p className="mt-4 text-sm text-slate-500">
+                  {loading ? 'Loading persisted events…' : 'No Layer 2 inference snapshots have been persisted yet.'}
+                </p>
+              )}
+            </article>
+          </section>
+
+          <section className="gg-card p-5">
+            <div className="mb-4 flex flex-wrap items-end justify-between gap-2">
+              <div>
+                <h2 className="font-semibold text-white">Actual reconstruction scores</h2>
+                <p className="mt-1 text-xs text-slate-500">Persisted backend inference history; no synthetic points or feature-share estimates.</p>
+              </div>
+              <span className="text-xs text-slate-500">Auto-refreshes every 5 seconds</span>
+            </div>
+            <Layer2HistoryChart events={events} threshold={threshold} />
+          </section>
+
+          <section className="gg-card p-5">
+            <h2 className="font-semibold text-white">Persisted Layer 2 source events</h2>
+            {events.length === 0 ? (
+              <p className="mt-3 text-sm text-slate-500">No persisted Layer 2 events are available for this Transformer.</p>
+            ) : (
+              <ul className="mt-3 max-h-72 space-y-2 overflow-auto">
+                {[...events].reverse().map((event, index) => (
+                  <li key={`${event.timestamp}-${event.source_event_id || index}`} className="flex flex-wrap justify-between gap-2 rounded-lg border border-white/10 bg-black/20 p-3 text-xs">
+                    <span className="text-slate-300">
+                      {event.source_status} · {event.payload?.detail?.event_state || 'state unavailable'} · score {event.payload?.overall_score ?? 'N/A'}
+                    </span>
+                    <span className="text-slate-500">{event.timestamp || 'Timestamp unavailable'}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        </>
+      )}
+    </div>
+  );
+}
