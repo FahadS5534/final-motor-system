@@ -82,7 +82,10 @@ export default function MotorMonitor({ onMenuClick }) {
 
   const startScenario = async () => {
     try {
-      const run = await motorApi.startScenario({
+      if (activeRunId) {
+        await motorApi.stopSimulation(activeRunId).catch(() => null);
+      }
+      const run = await motorApi.startSimulation({
         motor_id: motorId,
         scenario,
         speed_multiplier: speed,
@@ -98,7 +101,7 @@ export default function MotorMonitor({ onMenuClick }) {
   const stopScenario = async () => {
     if (!activeRunId) return;
     try {
-      await motorApi.stopScenario(activeRunId);
+      await motorApi.stopSimulation(activeRunId);
       setActiveRunId(null);
       setError(null);
     } catch (err) {

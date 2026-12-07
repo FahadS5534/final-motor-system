@@ -51,6 +51,9 @@ export const api = {
   getTransformerRules: () => fetchJson('/transformer/rules/status'),
   getTransformerModelStatus: () => fetchJson('/transformer/model/status'),
   getTransformerIncidents: () => fetchJson('/transformer/incidents'),
+  getTransformerIncident: (incidentId) => fetchJson(`/transformer/incidents/${encodeURIComponent(incidentId)}`),
+  getTransformerDemoCases: () => fetchJson('/transformer/demo/cases'),
+  startTransformerDemo: (payload) => fetchJson('/transformer/demo/run', { method: 'POST', body: JSON.stringify(payload || {}) }),
   getTransformerLayer2History: (transformerId, limit = 96) =>
     fetchJson(`/transformer/layer2/history?limit=${limit}${transformerId ? `&transformer_id=${encodeURIComponent(transformerId)}` : ''}`),
 
