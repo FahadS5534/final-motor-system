@@ -33,6 +33,14 @@ export default function DevicesSensors({ onMenuClick }) {
   }, [sampleMode]);
 
   const reading = sampleMode ? null : liveMotor?.latest?.reading;
+  const dq = sampleMode ? null : liveMotor?.dq;
+  const isNodeOnline = sampleMode ? esp32Node.online : Boolean(reading);
+  const nodeLabel = sampleMode ? esp32Node.id : (reading?.device_id || 'motor-A');
+  const lastReadingText = sampleMode
+    ? `${esp32Node.lastReadingSec} s ago`
+    : reading?.ts
+      ? new Date(reading.ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+      : 'No data';
   const motorTemp = sampleMode ? (motorAsset.temperature ?? 34.9) : (reading?.t_motor ?? '--');
   const ambientTemp = sampleMode ? (motorAsset.ambientTemp ?? 28.3) : (reading?.t_amb ?? '--');
   const humidity = sampleMode ? (motorAsset.humidity ?? 61) : (reading?.humidity ?? '--');
@@ -98,13 +106,13 @@ export default function DevicesSensors({ onMenuClick }) {
           <div>
             <div className="flex items-center justify-between">
               <span className="text-[13.5px] font-medium text-[#E9E4F0]">ESP32 node</span>
-              <span className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full text-[11px] font-medium gg-badge-normal">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#6FCF97]" />
-                {esp32Node.online ? 'Online' : 'Offline'}
+              <span className={`inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full text-[11px] font-medium ${isNodeOnline ? 'gg-badge-normal' : 'gg-badge-neutral'}`}>
+                <span className={`w-1.5 h-1.5 rounded-full ${isNodeOnline ? 'bg-[#6FCF97]' : 'bg-[#8E8999]'}`} />
+                {isNodeOnline ? 'Online' : 'No live stream'}
               </span>
             </div>
             <h2 className="text-[30px] font-semibold text-white tracking-tight mt-3">
-              {esp32Node.id}
+              {nodeLabel}
             </h2>
           </div>
 
@@ -112,25 +120,25 @@ export default function DevicesSensors({ onMenuClick }) {
             <div className="gg-card-inner px-3.5 py-2.5">
               <p className="text-[11px] text-[#8E8999]">Last reading</p>
               <p className="text-[13.5px] font-medium text-white mt-0.5">
-                {esp32Node.lastReadingSec} s ago
+                {lastReadingText}
               </p>
             </div>
             <div className="gg-card-inner px-3.5 py-2.5">
               <p className="text-[11px] text-[#8E8999]">Sends every</p>
               <p className="text-[13.5px] font-medium text-white mt-0.5">
-                {esp32Node.sendsEverySec} s
+                {sampleMode ? `${esp32Node.sendsEverySec} s` : (reading ? '1–5 s' : '--')}
               </p>
             </div>
             <div className="gg-card-inner px-3.5 py-2.5">
-              <p className="text-[11px] text-[#8E8999]">Wi-Fi signal</p>
+              <p className="text-[11px] text-[#8E8999]">Data quality</p>
               <p className="text-[13.5px] font-medium text-white mt-0.5">
-                {esp32Node.wifiDbm} dBm · {esp32Node.wifiQuality}
+                {sampleMode ? `${esp32Node.wifiDbm} dBm · ${esp32Node.wifiQuality}` : (dq?.score != null ? `${dq.score}%` : '--')}
               </p>
             </div>
             <div className="gg-card-inner px-3.5 py-2.5">
-              <p className="text-[11px] text-[#8E8999]">Uptime</p>
+              <p className="text-[11px] text-[#8E8999]">Valid sensors</p>
               <p className="text-[13.5px] font-medium text-white mt-0.5">
-                {esp32Node.uptimeMin} min
+                {sampleMode ? `${esp32Node.uptimeMin} min` : (dq ? `${dq.valid_sensors ?? 0} / ${dq.total_sensors ?? 5}` : '--')}
               </p>
             </div>
           </div>
@@ -142,7 +150,7 @@ export default function DevicesSensors({ onMenuClick }) {
             <div className="flex items-center justify-between mb-3">
               <span className="text-[13.5px] font-medium text-[#E9E4F0]">Calibration</span>
               <span className="text-[11.5px] font-medium text-[#6FCF97]">
-                {calibration.status}
+                {sampleMode ? calibration.status : (reading ? 'Live baseline' : 'Awaiting stream')}
               </span>
             </div>
 
@@ -150,24 +158,24 @@ export default function DevicesSensors({ onMenuClick }) {
               <div className="py-2.5 flex items-center justify-between">
                 <span className="text-[#8E8999]">Normal current</span>
                 <span className="text-white font-medium tabular-nums">
-                  {calibration.normalCurrent} A
+                  {sampleMode ? calibration.normalCurrent : current} A
                 </span>
               </div>
               <div className="py-2.5 flex items-center justify-between">
                 <span className="text-[#8E8999]">Normal voltage</span>
                 <span className="text-white font-medium tabular-nums">
-                  {calibration.normalVoltage} V
+                  {sampleMode ? calibration.normalVoltage : voltage} V
                 </span>
               </div>
               <div className="py-2.5 flex items-center justify-between">
                 <span className="text-[#8E8999]">Normal body temperature</span>
                 <span className="text-white font-medium tabular-nums">
-                  {calibration.normalBodyTemp} °C
+                  {sampleMode ? calibration.normalBodyTemp : motorTemp} °C
                 </span>
               </div>
               <div className="py-2.5 flex items-center justify-between">
                 <span className="text-[#8E8999]">Samples used</span>
-                <span className="text-white font-medium">{calibration.samplesUsed}</span>
+                <span className="text-white font-medium">{sampleMode ? calibration.samplesUsed : (reading ? 'Live window' : '--')}</span>
               </div>
             </div>
           </div>
@@ -203,12 +211,16 @@ export default function DevicesSensors({ onMenuClick }) {
 
             <div className="divide-y divide-white/[0.06] text-[12.5px]">
               {[
-                { label: 'Sensors → ESP32', value: '4 of 4', dot: 'bg-[#6FCF97]' },
-                { label: 'ESP32 → backend', value: 'HTTP 201', dot: 'bg-[#6FCF97]' },
+                {
+                  label: 'Sensors → ESP32',
+                  value: sampleMode ? '4 of 4' : (dq ? `${dq.valid_sensors ?? 0} of ${dq.total_sensors ?? 5}` : '--'),
+                  dot: isNodeOnline ? 'bg-[#6FCF97]' : 'bg-[#8E8999]',
+                },
+                { label: 'ESP32 → backend', value: sampleMode ? 'HTTP 201' : (reading ? 'Connected' : 'Idle'), dot: isNodeOnline ? 'bg-[#6FCF97]' : 'bg-[#8E8999]' },
                 { label: 'Backend → dashboard', value: 'WebSocket', dot: 'bg-[#6FCF97]' },
                 {
                   label: 'AI window',
-                  value: `${esp32Node.aiWindowCount} of ${esp32Node.aiWindowTotal}`,
+                  value: sampleMode ? `${esp32Node.aiWindowCount} of ${esp32Node.aiWindowTotal}` : (dq?.score != null ? `DQ ${dq.score}%` : '--'),
                   dot: 'bg-[#D9A75A]',
                 },
               ].map((step) => (

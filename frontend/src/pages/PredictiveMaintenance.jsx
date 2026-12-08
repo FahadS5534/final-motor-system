@@ -19,6 +19,7 @@ export default function PredictiveMaintenance({ onMenuClick }) {
 
   const [liveData, setLiveData] = useState(null);
   const [liveError, setLiveError] = useState('');
+  const [liveDoneMap, setLiveDoneMap] = useState({});
   const [showScheduleModal, setShowScheduleModal] = useState(false);
   const [showLogModal, setShowLogModal] = useState(false);
   const [scheduleDate, setScheduleDate] = useState('2026-12-05');
@@ -55,7 +56,26 @@ export default function PredictiveMaintenance({ onMenuClick }) {
   const riskPct = sampleMode ? (selectedAsset.risk ?? 80) : (activeLive?.risk_score ?? 0);
   const healthScore = sampleMode ? (selectedAsset.healthScore ?? 20) : (activeLive?.health_score ?? 0);
   const statusLabel = riskPct >= 70 ? 'Critical' : riskPct >= 40 ? 'High' : riskPct >= 20 ? 'Medium' : 'Low';
-  const doneCount = maintenanceActions.filter((a) => a.done).length;
+  const displayedActions = sampleMode
+    ? maintenanceActions
+    : (activeLive?.recommended_actions || []).map((label, idx) => {
+        const id = `live-${selectedAssetId}-${idx}`;
+        const priority =
+          activeLive?.risk_category === 'CRITICAL' || activeLive?.risk_category === 'HIGH'
+            ? 'Urgent'
+            : activeLive?.risk_category === 'MEDIUM'
+            ? 'Soon'
+            : 'Ongoing';
+        return { id, label, priority, done: Boolean(liveDoneMap[id]) };
+      });
+  const doneCount = displayedActions.filter((a) => a.done).length;
+  const handleToggleAction = (id) => {
+    if (sampleMode) {
+      toggleMaintenanceAction(id);
+    } else {
+      setLiveDoneMap((prev) => ({ ...prev, [id]: !prev[id] }));
+    }
+  };
 
   // Donut Gauge Math
   const radius = 50;
@@ -210,12 +230,15 @@ export default function PredictiveMaintenance({ onMenuClick }) {
           <div className="flex items-center justify-between mb-4">
             <h3 className="text-[14px] font-medium text-[#E9E4F0]">Recommended actions</h3>
             <span className="text-[12px] text-[#8E8999] tabular-nums">
-              {doneCount} of {maintenanceActions.length} done
+              {doneCount} of {displayedActions.length} done
             </span>
           </div>
 
           <div className="space-y-2.5">
-            {maintenanceActions.map((act) => {
+            {displayedActions.length === 0 ? (
+              <p className="text-[12.5px] text-[#8E8999] py-4">No backend maintenance actions available for this asset.</p>
+            ) : (
+            displayedActions.map((act) => {
               const badgeClass =
                 act.priority === 'Urgent'
                   ? 'gg-badge-critical'
@@ -225,7 +248,7 @@ export default function PredictiveMaintenance({ onMenuClick }) {
               return (
                 <button
                   key={act.id}
-                  onClick={() => toggleMaintenanceAction(act.id)}
+                  onClick={() => handleToggleAction(act.id)}
                   className="w-full gg-card-inner px-4 py-3 flex items-center justify-between gap-3 hover:border-white/20 transition-colors cursor-pointer text-left"
                 >
                   <div className="flex items-center gap-3">
@@ -251,7 +274,8 @@ export default function PredictiveMaintenance({ onMenuClick }) {
                   </span>
                 </button>
               );
-            })}
+            })
+            )}
           </div>
         </div>
 
